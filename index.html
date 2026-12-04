@@ -157,7 +157,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 
 /* ============ ROTEIRO DA PRÉ-CONSULTA ============
  * Para acrescentar/retirar perguntas, edite esta lista.
- * tipos: texto, area, num, data, email, radio, multi, efca, anexos
+ * tipos: texto, area, num, data, email, cpf, tel, cep, radio, multi, efca, anexos
  * pr = rótulo usado no texto do prontuário · cond = só aparece se a função retornar true
  */
 const F=s=>s.sexo==="Feminino";
@@ -165,8 +165,11 @@ const ETAPAS=[
  {tit:"Sobre você",sub:"Seus dados básicos.",campos:[
   {id:"nome",t:"texto",q:"Nome completo",obr:1,pr:"NOME"},
   {id:"nascimento",t:"data",q:"Data de nascimento",obr:1,pr:"DN"},
+  {id:"cpf",t:"cpf",q:"CPF",h:"Somente os 11 números; os pontos e o traço entram sozinhos.",obr:1,pr:"CPF"},
+  {id:"telefone",t:"tel",q:"Telefone (celular com DDD)",h:"De preferência o número com WhatsApp.",obr:1,pr:"TELEFONE"},
   {id:"sexo",t:"radio",q:"Sexo",op:["Feminino","Masculino"],c2:1,obr:1,pr:"SEXO"},
   {id:"profissao",t:"texto",q:"Profissão",pr:"PROFISSÃO"},
+  {id:"cep",t:"cep",q:"CEP de onde mora",h:"8 números. Não sabe? Consulte em buscacepinter.correios.com.br.",obr:1,pr:"CEP"},
   {id:"cidade",t:"texto",q:"Cidade onde mora",pr:"CIDADE"},
   {id:"email",t:"email",q:"E-mail",pr:"E-MAIL"}
  ]},
@@ -224,8 +227,10 @@ const LIKERT=["Nunca","Raras vezes","Às vezes","Quase sempre","Sempre"];
 let KEY="preconsulta_";
 let S={efca:Array(16).fill(null)}, etapa=0, anexos=[], enviando=false;
 const etapasVis=()=>ETAPAS.filter(e=>!e.cond||e.cond(S));
-function salvarLocal(){try{localStorage.setItem(KEY,JSON.stringify({S,etapa}));$("salvo").textContent="Respostas salvas neste aparelho ✓"}catch(e){}}
-function lerLocal(){try{const d=JSON.parse(localStorage.getItem(KEY)||"null");if(d&&d.S){S=Object.assign(S,d.S);if(!Array.isArray(S.efca)||S.efca.length!==16)S.efca=Array(16).fill(null);etapa=d.etapa||0;return true}}catch(e){}return false}
+/* CPF (dado sensível) fica só na memória da página: nunca vai para o rascunho deste aparelho */
+const NAO_SALVAR_LOCAL=["cpf"];
+function salvarLocal(){try{const R=Object.assign({},S);NAO_SALVAR_LOCAL.forEach(k=>delete R[k]);localStorage.setItem(KEY,JSON.stringify({S:R,etapa}));$("salvo").textContent="Respostas salvas neste aparelho ✓"}catch(e){}}
+function lerLocal(){try{const d=JSON.parse(localStorage.getItem(KEY)||"null");if(d&&d.S){NAO_SALVAR_LOCAL.forEach(k=>delete d.S[k]);S=Object.assign(S,d.S);if(!Array.isArray(S.efca)||S.efca.length!==16)S.efca=Array(16).fill(null);etapa=d.etapa||0;return true}}catch(e){}return false}
 function limparLocal(){try{localStorage.removeItem(KEY)}catch(e){}}
 const chamar=(fn,...args)=>fetch(API,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({fn,args}),redirect:"follow"})
   .then(r=>{if(!r.ok)throw new Error("Falha de conexão ("+r.status+").");return r.json()})
@@ -297,6 +302,9 @@ function campoHtml(c){
     return `<div class="f" data-c="${c.id}">${q}<div class="ops${c.c2?" c2":""}">${ops.map(o=>`<button type="button" class="op${multi?" m":""}" data-op="${esc(c.id)}" data-val="${esc(o)}" aria-pressed="${multi?sel.includes(o):sel===o}">${esc(o)}</button>`).join("")}</div></div>`;
   }
   if(c.t==="anexos") return `<div class="f">${q}<label class="drop" for="arq"><b>Toque para escolher arquivos</b>PDF ou fotos · até 10 arquivos de 10 MB</label><input id="arq" type="file" accept="application/pdf,image/${"*"}" multiple hidden><ul class="files" id="files"></ul></div>`;
+  if(c.t==="cpf") return `<div class="f" data-c="${c.id}">${q}<input data-in="${c.id}" type="text" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00" aria-label="CPF" value="${esc(v||"")}"></div>`;
+  if(c.t==="cep") return `<div class="f" data-c="${c.id}">${q}<input data-in="${c.id}" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" value="${esc(v||"")}"></div>`;
+  if(c.t==="tel") return `<div class="f" data-c="${c.id}">${q}<input data-in="${c.id}" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="15" placeholder="(65) 99999-9999" value="${esc(v||"")}"></div>`;
   const tipo={texto:"text",num:"text",data:"date",email:"email"}[c.t];
   const inp=c.t==="area"?`<textarea data-in="${c.id}" rows="3" maxlength="2500" placeholder="${esc(c.ph||"")}">${esc(v||"")}</textarea>`
     :`<input data-in="${c.id}" type="${tipo}" ${c.t==="num"?'inputmode="decimal"':""} maxlength="200" placeholder="${esc(c.ph||"")}" value="${esc(v||"")}"${c.t==="data"?` max="${new Date().toISOString().slice(0,10)}"`:""}>`;
@@ -318,7 +326,7 @@ document.addEventListener("click",e=>{
   }
   if(b.dataset.rm){removerArquivo(b.dataset.rm);return}
 });
-document.addEventListener("input",e=>{const id=e.target.dataset.in;if(id){S[id]=e.target.value;salvarLocalDeb()}});
+document.addEventListener("input",e=>{const id=e.target.dataset.in;if(id){if(id==="cpf")e.target.value=mascaraCPF(e.target.value);if(id==="telefone")e.target.value=mascaraTel(e.target.value);if(id==="cep")e.target.value=mascaraCEP(e.target.value);S[id]=e.target.value;salvarLocalDeb()}});
 document.addEventListener("change",e=>{if(e.target.id==="arq"){enviarArquivos([...e.target.files]);e.target.value=""}});
 let tSalvar; function salvarLocalDeb(){clearTimeout(tSalvar);tSalvar=setTimeout(salvarLocal,400)}
 function rerenderCampos(){ // mantém rolagem, atualiza condicionais
@@ -331,8 +339,30 @@ $("voltar").onclick=()=>{if(etapa>0){etapa--;salvarLocal();render()}};
 $("avancar").onclick=()=>{
   const err=validar(); if(err){$("e-err").textContent=err;$("e-err").hidden=false;const alvo=document.querySelector(".ef.err")||$("e-err");alvo.scrollIntoView({behavior:"smooth",block:"center"});return}
   const n=etapasVis().length;
-  if(etapa<n-1){etapa++;salvarLocal();render()} else enviar();
+  if(etapa<n-1){etapa++;salvarLocal();render();return}
+  /* o CPF não fica salvo no aparelho: quem retomou um rascunho precisa digitá-lo de novo antes de enviar */
+  /* (rascunhos antigos também podem estar sem telefone ou CEP) */
+  const faltaCPF=!cpfValido(S.cpf), faltaTel=!telValido(S.telefone), faltaCEP=!cepValido(S.cep);
+  if(faltaCPF||faltaTel||faltaCEP){const id=faltaCPF?"cpf":faltaTel?"telefone":"cep",i=etapasVis().findIndex(x=>x.campos.some(c=>c.id===id));if(i>=0){etapa=i;salvarLocal();render();
+    $("e-err").textContent=faltaCPF?(S.cpf?"Confira o seu CPF antes de enviar.":"Falta informar o seu CPF. Por segurança, ele não fica salvo no aparelho; digite-o aqui e depois avance até o fim para enviar."):faltaTel?"Falta informar o seu telefone com DDD. Preencha aqui e depois avance até o fim para enviar.":"Falta informar o seu CEP. Preencha aqui e depois avance até o fim para enviar.";
+    $("e-err").hidden=false;const el=document.querySelector(`[data-in="${id}"]`);if(el)el.focus();return}}
+  enviar();
 };
+/* CPF: máscara 000.000.000-00 e dígitos verificadores (algoritmo oficial da Receita Federal, módulo 11) */
+function mascaraCPF(v){const d=String(v||"").replace(/\D/g,"").slice(0,11);return d.replace(/^(\d{3})(\d)/,"$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/,"$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/,".$1-$2")}
+function cpfValido(v){
+  const d=String(v||"").replace(/\D/g,"");
+  if(d.length!==11||/^(\d)\1{10}$/.test(d)) return false;
+  const dv=n=>{let s=0;for(let i=0;i<n;i++)s+=Number(d[i])*(n+1-i);const r=(s*10)%11;return r===10?0:r};
+  return dv(9)===Number(d[9])&&dv(10)===Number(d[10]);
+}
+/* Telefone brasileiro: DDD (11–99) + celular de 9 dígitos começando com 9, ou fixo de 8 dígitos (2–5) */
+const telDig=v=>{let d=String(v||"").replace(/\D/g,"");if(d.length>11&&d.startsWith("55"))d=d.slice(2);return d.replace(/^0/,"").slice(0,11)};
+function mascaraTel(v){const d=telDig(v);if(d.length<=2)return d?"("+d:"";if(d.length<=6)return `(${d.slice(0,2)}) ${d.slice(2)}`;if(d.length<=10)return `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}`;return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`}
+function telValido(v){const d=telDig(v);if(!/^[1-9][1-9]/.test(d))return false;return (d.length===11&&d[2]==="9")||(d.length===10&&/[2-5]/.test(d[2]))}
+/* CEP: 8 dígitos (00000-000); sem consulta a serviço externo */
+function mascaraCEP(v){const d=String(v||"").replace(/\D/g,"").slice(0,8);return d.length>5?d.slice(0,5)+"-"+d.slice(5):d}
+function cepValido(v){const d=String(v||"").replace(/\D/g,"");return d.length===8&&!/^0{5}/.test(d)&&!/^(\d)\1{7}$/.test(d)}
 const numero=v=>{const x=Number(String(v||"").replace(",","."));return String(v||"").trim()&&isFinite(x)?x:null};
 function validar(){
   const e=etapasVis()[etapa];
@@ -347,6 +377,9 @@ function validar(){
     const v=S[c.id], vazio=v==null||(Array.isArray(v)?!v.length:!String(v).trim());
     if(c.obr&&vazio) return `Responda: “${c.q}”.`;
     if(!vazio&&c.t==="num"){const x=numero(v);if(x==null||(c.min&&x<c.min)||(c.max&&x>c.max))return `Confira o valor de “${c.q}” (em ${c.un}).`}
+    if(!vazio&&c.t==="cpf"&&!cpfValido(v)) return String(v).replace(/\D/g,"").length!==11?"O CPF deve ter 11 números. Confira e digite de novo.":"Este CPF não é válido. Confira os números (o CPF está no RG, na CNH ou no app gov.br).";
+    if(!vazio&&c.t==="cep"&&!cepValido(v)) return "Confira o CEP: são 8 números, por exemplo 78000-000.";
+    if(!vazio&&c.t==="tel"&&!telValido(v)) return "Confira o telefone: informe o DDD e o número, por exemplo (65) 99999-9999.";
     if(!vazio&&c.id==="nome"&&String(v).trim().split(/\s+/).length<2) return "Informe nome e sobrenome.";
     if(!vazio&&c.t==="data"){const d=new Date(v);if(isNaN(d)||d>new Date()||d.getFullYear()<1900)return `Confira a data em “${c.q}”.`}
   }
@@ -396,6 +429,9 @@ function fmtResp(c,v){
   if(Array.isArray(v)) return v.join(", ");
   if(c.t==="num"){const x=numero(v);return x==null?"":String(x).replace(".",",")+" "+c.un}
   if(c.t==="data"){const [y,m,d]=String(v).split("-");return d?`${d}/${m}/${y}`:v}
+  if(c.t==="cpf") return mascaraCPF(v);
+  if(c.t==="tel") return mascaraTel(v);
+  if(c.t==="cep") return mascaraCEP(v);
   return String(v||"").trim();
 }
 function montar(){
@@ -406,7 +442,7 @@ function montar(){
       if(c.t==="efca"||c.t==="anexos"||(c.cond&&!c.cond(S))) return;
       const r=fmtResp(c,S[c.id]); if(!r) return;
       itens.push({id:c.id,p:c.q,r,pr:c.pr||c.q.toUpperCase()});
-      campos[c.id]=c.t==="num"?String(numero(S[c.id])):Array.isArray(S[c.id])?S[c.id].join(", "):String(S[c.id]);
+      campos[c.id]=c.t==="cpf"?mascaraCPF(S[c.id]):c.t==="tel"?mascaraTel(S[c.id]):c.t==="cep"?mascaraCEP(S[c.id]):c.t==="num"?String(numero(S[c.id])):Array.isArray(S[c.id])?S[c.id].join(", "):String(S[c.id]);
     });
     if(itens.length) secoes.push({titulo:e.tit,itens});
   });
